@@ -1,0 +1,2181 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ma Cave à Vin 3D — Sommelier & Gestion de Stock</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Playfair Display & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <!-- Font Awesome pour les icônes -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- SDK Cloud optionnels (Supabase v2 & Firebase Firestore Compat) pour hébergement statique GitHub Pages -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Playfair Display', 'serif'],
+                    },
+                    colors: {
+                        wine: {
+                            50: '#fdf2f4',
+                            100: '#fce7eb',
+                            500: '#9e2a3b',
+                            600: '#8B1E3F',
+                            700: '#641422',
+                            800: '#4a0e19',
+                            900: '#2d080f',
+                            950: '#1a0408',
+                        },
+                        gold: {
+                            300: '#f3d999',
+                            400: '#D4AF37',
+                            500: '#c99e48',
+                            600: '#a67c32',
+                        },
+                        cellar: {
+                            950: '#0F0D0E',
+                            900: '#141113',
+                            800: '#1A1618',
+                            700: '#262023',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Personnalisation fine des barres de défilement et effets visuels Mobile-First */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0F0D0E;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #3a3135;
+            border-radius: 9999px;
+        }
+        /* Masquer la scrollbar sur les carrousels horizontaux tactiles */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .glass-panel {
+            background: rgba(26, 22, 24, 0.88);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(212, 175, 55, 0.18);
+        }
+        #canvas-container canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            outline: none;
+            touch-action: none;
+        }
+        /* Animation Bottom Sheet */
+        @keyframes slideUpSheet {
+            from { transform: translateY(100%); opacity: 0.5; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .bottom-sheet-enter {
+            animation: slideUpSheet 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes pulseGold {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.45); }
+            50% { box-shadow: 0 0 0 8px rgba(212, 175, 55, 0); }
+        }
+        .highlight-pulse {
+            animation: pulseGold 2s infinite;
+        }
+        /* Zone de sécurité iOS / Android en bas d'écran */
+        .pb-safe {
+            padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+        }
+    </style>
+</head>
+<body class="bg-cellar-950 text-stone-100 font-sans antialiased min-h-screen flex flex-col selection:bg-gold-400 selection:text-cellar-950 overflow-x-hidden">
+
+    <!-- Notification Toast (remplace alert/confirm) -->
+    <div id="toast-container" class="fixed top-16 left-4 right-4 sm:left-auto sm:right-5 sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- En-tête Compact Mobile-First -->
+    <header class="sticky top-0 z-30 glass-panel border-b border-gold-400/20 px-4 py-2.5">
+        <div class="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <!-- Logo & Titre -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-wine-600 to-wine-900 border border-gold-400/40 flex items-center justify-center shadow-md shrink-0">
+                    <i class="fa-solid fa-wine-bottle text-gold-400 text-base"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="font-serif text-lg sm:text-xl font-bold tracking-wide text-stone-100 leading-tight truncate">
+                            Ma Cave <span class="text-gold-400">3D</span>
+                        </h1>
+                        <span id="cloud-status-badge" onclick="switchMobileTab('settings')" class="cursor-pointer px-2 py-0.5 rounded-full text-[9px] font-semibold border bg-cellar-800 text-stone-400 border-stone-700 shrink-0" title="État de synchronisation">
+                            Local
+                        </span>
+                    </div>
+                    <p class="text-[10px] text-stone-400 hidden sm:block">Sommelier personnel, Cloud & Réplique 3D</p>
+                </div>
+            </div>
+
+            <!-- Compteur compact toujours visible -->
+            <div class="flex items-center gap-3 bg-cellar-900/95 px-3 py-1.5 rounded-xl border border-stone-800">
+                <div class="text-right">
+                    <span class="block text-[9px] uppercase tracking-wider text-stone-400">Stock</span>
+                    <span id="stat-total-bottles" class="font-serif text-sm sm:text-base font-bold text-stone-100">0</span>
+                </div>
+                <div class="h-6 w-px bg-stone-800"></div>
+                <div class="text-right">
+                    <span class="block text-[9px] uppercase tracking-wider text-stone-400">Valeur</span>
+                    <span id="stat-total-value" class="font-serif text-sm sm:text-base font-bold text-gold-400">0 €</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- CONTENEUR PRINCIPAL MOBILE-FIRST (3 Vues commutables sur mobile, split sur grand écran) -->
+    <main class="flex-1 max-w-5xl w-full mx-auto pb-24 lg:pb-8">
+
+        <!-- ======================================================================
+             ONGLET 1 : CAVE (SOMMAIRE PAR CATÉGORIE + RECHERCHE + LISTE TACTILE)
+             ====================================================================== -->
+        <section id="tab-view-cave" class="p-3.5 sm:p-5 space-y-3.5">
+
+            <!-- Sommaire horizontal défilable au doigt (Pills tactiles >= 44px) -->
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+                <button onclick="setCategoryFilter('ALL')" id="cat-btn-ALL" class="cat-card shrink-0 min-h-[46px] px-3.5 py-2 rounded-2xl glass-panel border-gold-400 bg-wine-950/50 flex items-center gap-2.5 transition active:scale-95">
+                    <i class="fa-solid fa-layer-group text-gold-400 text-xs"></i>
+                    <div class="text-left">
+                        <div class="text-xs font-semibold text-white leading-none">Toutes (<span id="sum-count-ALL">0</span>)</div>
+                        <div class="text-[10px] text-gold-300 mt-0.5" id="sum-val-ALL">0 €</div>
+                    </div>
+                </button>
+
+                <button onclick="setCategoryFilter('Rouge')" id="cat-btn-Rouge" class="cat-card shrink-0 min-h-[46px] px-3.5 py-2 rounded-2xl glass-panel border-stone-800 flex items-center gap-2.5 transition active:scale-95">
+                    <span class="w-3 h-3 rounded-full bg-wine-600 ring-2 ring-wine-500/40"></span>
+                    <div class="text-left">
+                        <div class="text-xs font-semibold text-rose-100 leading-none">Rouge (<span id="sum-count-Rouge">0</span>)</div>
+                        <div class="text-[10px] text-stone-400 mt-0.5" id="sum-val-Rouge">0 €</div>
+                    </div>
+                </button>
+
+                <button onclick="setCategoryFilter('Blanc')" id="cat-btn-Blanc" class="cat-card shrink-0 min-h-[46px] px-3.5 py-2 rounded-2xl glass-panel border-stone-800 flex items-center gap-2.5 transition active:scale-95">
+                    <span class="w-3 h-3 rounded-full bg-amber-200 ring-2 ring-amber-200/40"></span>
+                    <div class="text-left">
+                        <div class="text-xs font-semibold text-amber-100 leading-none">Blanc (<span id="sum-count-Blanc">0</span>)</div>
+                        <div class="text-[10px] text-stone-400 mt-0.5" id="sum-val-Blanc">0 €</div>
+                    </div>
+                </button>
+
+                <button onclick="setCategoryFilter('Rosé')" id="cat-btn-Rosé" class="cat-card shrink-0 min-h-[46px] px-3.5 py-2 rounded-2xl glass-panel border-stone-800 flex items-center gap-2.5 transition active:scale-95">
+                    <span class="w-3 h-3 rounded-full bg-rose-400 ring-2 ring-rose-400/40"></span>
+                    <div class="text-left">
+                        <div class="text-xs font-semibold text-rose-200 leading-none">Rosé (<span id="sum-count-Rosé">0</span>)</div>
+                        <div class="text-[10px] text-stone-400 mt-0.5" id="sum-val-Rosé">0 €</div>
+                    </div>
+                </button>
+
+                <button onclick="setCategoryFilter('Bulles')" id="cat-btn-Bulles" class="cat-card shrink-0 min-h-[46px] px-3.5 py-2 rounded-2xl glass-panel border-stone-800 flex items-center gap-2.5 transition active:scale-95">
+                    <i class="fa-solid fa-champagne-glasses text-gold-400 text-xs"></i>
+                    <div class="text-left">
+                        <div class="text-xs font-semibold text-gold-300 leading-none">Bulles (<span id="sum-count-Bulles">0</span>)</div>
+                        <div class="text-[10px] text-stone-400 mt-0.5" id="sum-val-Bulles">0 €</div>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Recherche & Filtres compacts -->
+            <div class="space-y-2">
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-sm"></i>
+                    <input type="text" id="search-input" oninput="renderInventory()" placeholder="Nom, cépage, millésime..." class="w-full h-11 pl-10 pr-4 rounded-2xl bg-cellar-800 border border-stone-700/80 text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:border-gold-400 transition">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <select id="filter-maturity" onchange="renderInventory()" class="h-10 px-3 rounded-xl bg-cellar-800 border border-stone-700/80 text-xs text-stone-200 focus:outline-none focus:border-gold-400">
+                        <option value="ALL">Garde : Tous états</option>
+                        <option value="apogee">🟢 À son apogée</option>
+                        <option value="garder">🟡 À garder</option>
+                        <option value="rapide">🔴 À boire rapidement</option>
+                    </select>
+                    <select id="sort-select" onchange="renderInventory()" class="h-10 px-3 rounded-xl bg-cellar-800 border border-stone-700/80 text-xs text-stone-200 focus:outline-none focus:border-gold-400">
+                        <option value="vintage-asc">Tri : Millésime ↑</option>
+                        <option value="vintage-desc">Tri : Millésime ↓</option>
+                        <option value="price-desc">Tri : Prix ↓</option>
+                        <option value="name-asc">Tri : Nom (A-Z)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Liste des Bouteilles (Cartes tactiles compactes) -->
+            <div id="inventory-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <!-- Injecté dynamiquement via JS -->
+            </div>
+        </section>
+
+        <!-- ======================================================================
+             ONGLET 2 : FRIGO 3D TACTILE PLEIN ÉCRAN MOBILE
+             ====================================================================== -->
+        <section id="tab-view-fridge" class="hidden flex-col h-[calc(100dvh-132px)] sm:h-[calc(100dvh-140px)] p-3 sm:p-5">
+            <div class="glass-panel rounded-3xl overflow-hidden flex-1 flex flex-col relative shadow-2xl border border-gold-400/25">
+                
+                <!-- Barre supérieure de contrôle 3D tactile -->
+                <div class="px-3.5 py-2.5 border-b border-stone-800/80 flex items-center justify-between bg-cellar-900/80 z-10">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="fridge-dimensions-badge" class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-cellar-800 text-gold-300 border border-gold-400/30 truncate">
+                            6 × 6
+                        </span>
+                        <span id="occupancy-pill" class="text-[11px] text-stone-400 truncate">
+                            0 / 36
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="toggleFridgeDoor()" id="btn-toggle-door" class="min-h-[38px] px-3 rounded-xl bg-cellar-800 active:bg-cellar-700 text-xs font-medium text-stone-200 border border-stone-700 transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-door-open text-gold-400"></i>
+                            <span>Porte</span>
+                        </button>
+                        <button onclick="resetCameraView()" class="min-h-[38px] w-9 rounded-xl bg-cellar-800 active:bg-cellar-700 text-xs text-stone-200 border border-stone-700 flex items-center justify-center" title="Recentrer">
+                            <i class="fa-solid fa-compress-arrows-alt"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Zone de rendu WebGL Three.js (Pinch-to-zoom & rotation 1 doigt) -->
+                <div id="canvas-container" class="flex-1 relative bg-gradient-to-b from-[#171316] to-[#0A0809]">
+                    <!-- Tooltip desktop au survol -->
+                    <div id="three-tooltip" class="hidden absolute pointer-events-none z-20 glass-panel px-3 py-2 rounded-xl text-xs shadow-xl border border-gold-400/40 max-w-[220px]">
+                        <div id="tooltip-content"></div>
+                    </div>
+
+                    <!-- Mini-fiche contextuelle tactile en bas du frigo 3D lors du tap sur une bouteille -->
+                    <div id="fridge-mini-card" class="hidden absolute bottom-3 left-3 right-3 z-20 glass-panel p-3 rounded-2xl border border-gold-400/50 shadow-2xl bottom-sheet-enter">
+                        <div id="fridge-mini-card-content"></div>
+                    </div>
+
+                    <!-- Aide tactile discrète si aucune mini-fiche ouverte -->
+                    <div id="fridge-hint-bar" class="absolute bottom-3 left-3 right-3 pointer-events-none flex justify-center">
+                        <div class="glass-panel px-3 py-1.5 rounded-full text-[11px] text-stone-300 flex items-center gap-2">
+                            <i class="fa-solid fa-hand-pointer text-gold-400"></i>
+                            <span>1 doigt : pivoter • Pincer : zoomer • Toucher : détails</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+             ONGLET 3 : RÉGLAGES DU FRIGO 3D, STATISTIQUES & SAUVEGARDE
+             ====================================================================== -->
+        <section id="tab-view-settings" class="hidden p-4 sm:p-6 space-y-5">
+            
+            <!-- Répartition détaillée par catégorie -->
+            <div class="glass-panel rounded-3xl p-4 sm:p-5 space-y-3">
+                <h2 class="font-serif text-lg font-bold text-stone-100 flex items-center gap-2">
+                    <i class="fa-solid fa-chart-pie text-gold-400"></i> Bilan de votre cave
+                </h2>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div class="p-3 rounded-2xl bg-cellar-900 border border-stone-800 flex items-center justify-between">
+                        <span class="flex items-center gap-2 text-rose-200"><span class="w-2.5 h-2.5 rounded-full bg-wine-600"></span>Rouge</span>
+                        <strong id="stat-rouge" class="text-base text-white">0</strong>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-cellar-900 border border-stone-800 flex items-center justify-between">
+                        <span class="flex items-center gap-2 text-amber-100"><span class="w-2.5 h-2.5 rounded-full bg-amber-200"></span>Blanc</span>
+                        <strong id="stat-blanc" class="text-base text-white">0</strong>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-cellar-900 border border-stone-800 flex items-center justify-between">
+                        <span class="flex items-center gap-2 text-rose-200"><span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>Rosé</span>
+                        <strong id="stat-rose" class="text-base text-white">0</strong>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-cellar-900 border border-stone-800 flex items-center justify-between">
+                        <span class="flex items-center gap-2 text-gold-300"><span class="w-2.5 h-2.5 rounded-full bg-gold-400"></span>Bulles</span>
+                        <strong id="stat-bulles" class="text-base text-white">0</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Configuration du format du Frigo à vin 3D -->
+            <div class="glass-panel rounded-3xl p-4 sm:p-5 space-y-4">
+                <div>
+                    <h2 class="font-serif text-lg font-bold text-stone-100 flex items-center gap-2">
+                        <i class="fa-solid fa-sliders text-gold-400"></i> Format de votre cave à vin 3D
+                    </h2>
+                    <p class="text-xs text-stone-400 mt-1">
+                        Adaptez le nombre de clayettes et de colonnes pour reproduire exactement votre frigo à vin.
+                    </p>
+                </div>
+
+                <div class="space-y-4 pt-1">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="text-stone-300 font-medium">Nombre de clayettes (étagères)</span>
+                            <span id="cfg-shelves-val" class="text-gold-400 font-bold text-sm">6</span>
+                        </div>
+                        <input type="range" id="cfg-shelves" min="3" max="12" value="6" oninput="document.getElementById('cfg-shelves-val').textContent=this.value; updateConfigCapacity()" class="w-full h-2 accent-gold-400 rounded-lg cursor-pointer">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="text-stone-300 font-medium">Bouteilles par clayette (colonnes)</span>
+                            <span id="cfg-cols-val" class="text-gold-400 font-bold text-sm">6</span>
+                        </div>
+                        <input type="range" id="cfg-cols" min="3" max="10" value="6" oninput="document.getElementById('cfg-cols-val').textContent=this.value; updateConfigCapacity()" class="w-full h-2 accent-gold-400 rounded-lg cursor-pointer">
+                    </div>
+
+                    <!-- Zone de température -->
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1.5">Type de régulation thermique</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" onclick="selectTempZone('mono')" id="zone-btn-mono" class="zone-choice min-h-[44px] px-3 rounded-xl bg-cellar-900 border border-gold-400 text-xs font-medium text-gold-300 flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-temperature-half"></i> Mono-zone (12°C)
+                            </button>
+                            <button type="button" onclick="selectTempZone('multi')" id="zone-btn-multi" class="zone-choice min-h-[44px] px-3 rounded-xl bg-cellar-900 border border-stone-700 text-xs font-medium text-stone-300 flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-layer-group"></i> Multi-zone (8° / 16°C)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Éclairage LED intérieur -->
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1.5">Éclairage LED intérieur</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" onclick="selectLedColor('#ffaa44', this)" class="led-choice min-h-[44px] p-2 rounded-xl bg-cellar-900 border border-gold-400 text-xs text-amber-200 flex items-center justify-center gap-1.5">
+                                <span class="w-3 h-3 rounded-full bg-amber-400"></span> Ambre
+                            </button>
+                            <button type="button" onclick="selectLedColor('#e0f2fe', this)" class="led-choice min-h-[44px] p-2 rounded-xl bg-cellar-900 border border-stone-700 text-xs text-sky-200 flex items-center justify-center gap-1.5">
+                                <span class="w-3 h-3 rounded-full bg-sky-300"></span> Blanc
+                            </button>
+                            <button type="button" onclick="selectLedColor('#f43f5e', this)" class="led-choice min-h-[44px] p-2 rounded-xl bg-cellar-900 border border-stone-700 text-xs text-rose-200 flex items-center justify-center gap-1.5">
+                                <span class="w-3 h-3 rounded-full bg-rose-500"></span> Rubis
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="p-3.5 rounded-2xl bg-cellar-900 border border-stone-800 flex items-center justify-between">
+                        <span class="text-xs text-stone-400">Capacité totale modélisée :</span>
+                        <span id="cfg-total-cap" class="font-serif text-base font-bold text-gold-400">36 bouteilles</span>
+                    </div>
+
+                    <button onclick="applyFridgeConfig()" class="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-gold-500 to-gold-400 active:scale-[0.99] text-cellar-950 font-bold text-sm shadow-lg transition">
+                        Appliquer et voir la cave 3D
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sauvegarde & Restauration -->
+            <div class="glass-panel rounded-3xl p-4 sm:p-5 space-y-3">
+                <h2 class="font-serif text-lg font-bold text-stone-100 flex items-center gap-2">
+                    <i class="fa-solid fa-database text-gold-400"></i> Sauvegarde des données
+                </h2>
+                <p class="text-xs text-stone-400">
+                    Vos données sont enregistrées automatiquement sur votre téléphone et synchronisées vers le cloud lorsqu'il est configuré.
+                </p>
+                <div class="grid grid-cols-2 gap-3 pt-1">
+                    <button onclick="exportData()" class="min-h-[46px] px-4 rounded-2xl bg-cellar-800 active:bg-cellar-700 text-stone-200 border border-stone-700 text-xs font-semibold flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-download text-gold-400"></i> Exporter JSON
+                    </button>
+                    <label class="min-h-[46px] px-4 rounded-2xl bg-cellar-800 active:bg-cellar-700 text-stone-200 border border-stone-700 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer">
+                        <i class="fa-solid fa-upload text-gold-400"></i> Importer JSON
+                        <input type="file" id="import-json-input" accept=".json" class="hidden" onchange="importData(event)">
+                    </label>
+                </div>
+            </div>
+
+            <!-- Synchronisation Cloud (Supabase ou Firebase Firestore) & Guide GitHub Pages -->
+            <div class="glass-panel rounded-3xl p-4 sm:p-5 space-y-4 border border-gold-400/25">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-serif text-lg font-bold text-stone-100 flex items-center gap-2">
+                            <i class="fa-solid fa-cloud-arrow-up text-gold-400"></i> Base de données Cloud
+                        </h2>
+                        <p class="text-xs text-stone-400 mt-0.5">
+                            Synchronisez votre cave entre vos appareils ou republiez sur GitHub Pages.
+                        </p>
+                    </div>
+                    <button type="button" onclick="syncNowFromCloud()" class="min-h-[38px] px-3 rounded-xl bg-cellar-800 active:bg-cellar-700 text-xs font-semibold text-gold-300 border border-gold-400/30 flex items-center gap-1.5 shrink-0">
+                        <i class="fa-solid fa-rotate"></i> Sync
+                    </button>
+                </div>
+
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="block text-stone-300 font-medium mb-1">Fournisseur Cloud</label>
+                        <select id="cloud-provider" onchange="toggleCloudProviderFields()" class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-stone-100 focus:border-gold-400 focus:outline-none">
+                            <option value="none">Local uniquement (localStorage)</option>
+                            <option value="supabase">Supabase (Postgres + Clé publique)</option>
+                            <option value="firebase">Firebase Firestore (JSON Config)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-stone-300 font-medium mb-1">Identifiant de Cave (partagé entre appareils)</label>
+                        <input type="text" id="cloud-cellar-id" placeholder="Ex: ma-cave-maison-2026" class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-stone-100 focus:border-gold-400 focus:outline-none">
+                    </div>
+
+                    <!-- Champs Supabase -->
+                    <div id="cloud-fields-supabase" class="hidden space-y-2.5 p-3 rounded-2xl bg-cellar-900/90 border border-stone-800">
+                        <div>
+                            <label class="block text-stone-400 mb-1">URL du projet Supabase</label>
+                            <input type="url" id="sb-url" placeholder="https://xxxx.supabase.co" class="w-full h-10 px-3 rounded-xl bg-cellar-800 border border-stone-700 text-stone-100 focus:border-gold-400 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-stone-400 mb-1">Clé publique (Anon / Publishable Key)</label>
+                            <input type="password" id="sb-key" placeholder="eyJhbGciOi..." class="w-full h-10 px-3 rounded-xl bg-cellar-800 border border-stone-700 text-stone-100 focus:border-gold-400 focus:outline-none">
+                        </div>
+                        <p class="text-[11px] text-stone-400 leading-relaxed">
+                            Table attendue : <code class="text-gold-300">cellars</code> avec colonnes <code class="text-stone-200">cellar_id</code> (text primary key), <code class="text-stone-200">wines</code> (jsonb), <code class="text-stone-200">fridge_config</code> (jsonb), <code class="text-stone-200">updated_at</code> (timestamptz).
+                        </p>
+                    </div>
+
+                    <!-- Champs Firebase Firestore -->
+                    <div id="cloud-fields-firebase" class="hidden space-y-2.5 p-3 rounded-2xl bg-cellar-900/90 border border-stone-800">
+                        <div>
+                            <label class="block text-stone-400 mb-1">Configuration Firebase (JSON)</label>
+                            <textarea id="fb-config-json" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full p-3 rounded-xl bg-cellar-800 border border-stone-700 text-stone-100 font-mono text-[11px] focus:border-gold-400 focus:outline-none"></textarea>
+                        </div>
+                        <p class="text-[11px] text-stone-400 leading-relaxed">
+                            Collection Firestore utilisée : <code class="text-gold-300">wine_cellars</code> (document = Identifiant de Cave).
+                        </p>
+                    </div>
+
+                    <button type="button" onclick="saveCloudConfigAndSync()" class="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-wine-600 to-wine-700 active:scale-[0.99] text-white font-bold border border-gold-400/40 shadow-lg transition">
+                        Enregistrer et synchroniser
+                    </button>
+                </div>
+
+                <!-- Aide rapide hébergement GitHub Pages -->
+                <details class="p-3 rounded-2xl bg-cellar-900/80 border border-stone-800 text-xs">
+                    <summary class="font-semibold text-gold-300 cursor-pointer">
+                        <i class="fa-brands fa-github mr-1.5"></i> Déployer sur GitHub Pages
+                    </summary>
+                    <ol class="list-decimal list-inside space-y-1.5 text-stone-300 mt-2.5 text-[11px] leading-relaxed">
+                        <li>Créez un dépôt public sur GitHub et placez ce fichier à la racine sous le nom <code class="text-gold-300">index.html</code>.</li>
+                        <li>Dans le dépôt, ouvrez <b>Settings &gt; Pages</b>, sélectionnez <b>Deploy from a branch</b> puis la branche principale (<code class="text-stone-200">main</code> / <code class="text-stone-200">/ (root)</code>).</li>
+                        <li>Ouvrez l'URL <code class="text-gold-300">https://&lt;utilisateur&gt;.github.io/&lt;depot&gt;/</code> sur votre smartphone puis configurez Supabase ou Firestore ici.</li>
+                    </ol>
+                </details>
+            </div>
+        </section>
+    </main>
+
+    <!-- BOUTON D'ACTION FLOTTANT (FAB "+") ACCESSIBLE AU POUCE -->
+    <button onclick="openBottleModal()" aria-label="Ajouter une bouteille" class="fixed right-4 bottom-20 z-30 w-14 h-14 rounded-full bg-gradient-to-br from-wine-600 to-wine-800 hover:from-wine-500 hover:to-wine-700 text-white border-2 border-gold-400/70 shadow-2xl shadow-wine-950/90 flex items-center justify-center text-xl transition active:scale-90">
+        <i class="fa-solid fa-plus"></i>
+    </button>
+
+    <!-- BARRE DE NAVIGATION INFÉRIEURE FIXE (BOTTOM TAB BAR MOBILE-FIRST) -->
+    <nav class="fixed bottom-0 left-0 right-0 z-30 glass-panel border-t border-gold-400/20 pb-safe">
+        <div class="max-w-lg mx-auto grid grid-cols-3 h-16">
+            <button onclick="switchMobileTab('cave')" id="nav-tab-cave" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-gold-400 transition">
+                <i class="fa-solid fa-wine-bottle text-lg"></i>
+                <span class="text-[11px] font-semibold">Cave</span>
+            </button>
+            <button onclick="switchMobileTab('fridge')" id="nav-tab-fridge" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-stone-200 transition">
+                <i class="fa-solid fa-cube text-lg"></i>
+                <span class="text-[11px] font-medium">Frigo 3D</span>
+            </button>
+            <button onclick="switchMobileTab('settings')" id="nav-tab-settings" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-stone-200 transition">
+                <i class="fa-solid fa-sliders text-lg"></i>
+                <span class="text-[11px] font-medium">Réglages</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- BOTTOM SHEET 1 : FICHE DÉTAILLÉE & CONSEILS SOMMELIER -->
+    <div id="detail-modal" onclick="if(event.target===this) closeDetailModal()" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm">
+        <div class="glass-panel border-t sm:border border-gold-400/40 rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[88dvh] overflow-y-auto shadow-2xl bottom-sheet-enter pb-safe">
+            <!-- Poignée visuelle mobile -->
+            <div class="w-12 h-1.5 bg-stone-600 rounded-full mx-auto mt-3 sm:hidden"></div>
+            <div id="detail-modal-content"></div>
+        </div>
+    </div>
+
+    <!-- BOTTOM SHEET 2 : AJOUT / ÉDITION D'UNE BOUTEILLE (AVEC CAPTURE APPAREIL PHOTO) -->
+    <div id="bottle-modal" onclick="if(event.target===this) closeBottleModal()" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm">
+        <div class="glass-panel border-t sm:border border-gold-400/40 rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[92dvh] overflow-y-auto shadow-2xl p-5 sm:p-6 bottom-sheet-enter pb-safe">
+            <div class="w-12 h-1.5 bg-stone-600 rounded-full mx-auto mb-3 sm:hidden"></div>
+            <div class="flex items-center justify-between pb-3 border-b border-stone-800">
+                <h3 id="bottle-modal-title" class="font-serif text-lg sm:text-xl font-bold text-stone-100">Ajouter une bouteille</h3>
+                <button onclick="closeBottleModal()" class="w-9 h-9 rounded-full bg-cellar-800 text-stone-400 hover:text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form id="bottle-form" onsubmit="saveBottle(event)" class="mt-4 space-y-3.5">
+                <input type="hidden" id="form-id">
+
+                <!-- Photo / Appareil photo mobile en premier pour un ajout rapide -->
+                <div>
+                    <label class="block text-xs font-medium text-stone-300 mb-1.5">Photo de l'étiquette</label>
+                    <div class="flex items-center gap-2.5">
+                        <label class="flex-1 min-h-[46px] px-3 py-2 rounded-2xl bg-cellar-900 border border-dashed border-gold-400/50 active:bg-cellar-800 text-xs font-medium text-stone-200 cursor-pointer flex items-center justify-center gap-2 transition">
+                            <i class="fa-solid fa-camera text-gold-400 text-sm"></i>
+                            <span>Prendre une photo / Galerie</span>
+                            <input type="file" id="form-photo-file" accept="image/*" capture="environment" class="hidden" onchange="handleImageUpload(event)">
+                        </label>
+                        <button type="button" onclick="clearFormPhoto()" class="min-h-[46px] px-3 rounded-2xl bg-cellar-800 text-xs text-stone-400">
+                            Auto
+                        </button>
+                    </div>
+                    <input type="hidden" id="form-photo-data">
+                    <div id="form-photo-preview" class="mt-2 hidden items-center gap-3 p-2 rounded-xl bg-cellar-900">
+                        <img id="preview-img" src="" alt="Aperçu" class="w-11 h-14 object-cover rounded-lg">
+                        <span class="text-xs text-emerald-300"><i class="fa-solid fa-check mr-1"></i>Photo enregistrée</span>
+                    </div>
+                </div>
+
+                <!-- Catégorie & Millésime -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1">Catégorie *</label>
+                        <select id="form-category" required class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                            <option value="Rouge">🍷 Vin Rouge</option>
+                            <option value="Blanc">🥂 Vin Blanc</option>
+                            <option value="Rosé">🌸 Vin Rosé</option>
+                            <option value="Bulles">🍾 Bulles</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1">Millésime *</label>
+                        <input type="number" id="form-vintage" min="1900" max="2030" value="2020" required class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                    </div>
+                </div>
+
+                <!-- Nom & Appellation -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1">Nom du vin / Domaine *</label>
+                        <input type="text" id="form-name" required placeholder="Ex: Château Margaux" class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1">Appellation / Région *</label>
+                        <input type="text" id="form-appellation" required placeholder="Ex: Bordeaux, Bourgogne..." class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                    </div>
+                </div>
+
+                <!-- Cépage(s) -->
+                <div>
+                    <label class="block text-xs font-medium text-stone-300 mb-1">Cépage(s) *</label>
+                    <input type="text" id="form-grape" required placeholder="Ex: Pinot Noir, Chardonnay, Syrah..." class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                </div>
+
+                <!-- Prix & Quantité -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1">Prix unitaire (€) *</label>
+                        <input type="number" id="form-price" min="0" step="0.5" value="25" required class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-stone-300 mb-1">Quantité *</label>
+                        <input type="number" id="form-qty" min="1" max="50" value="1" required class="w-full h-11 px-3 rounded-xl bg-cellar-900 border border-stone-700 text-sm text-stone-100 focus:border-gold-400 focus:outline-none">
+                    </div>
+                </div>
+
+                <!-- Emplacement dans le frigo 3D -->
+                <div class="p-3 rounded-2xl bg-cellar-900/90 border border-stone-800">
+                    <label class="block text-xs font-semibold text-gold-400 mb-2">
+                        <i class="fa-solid fa-location-dot mr-1"></i> Emplacement dans le frigo 3D
+                    </label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <select id="form-shelf" class="w-full h-10 px-2.5 rounded-xl bg-cellar-800 border border-stone-700 text-xs text-stone-100"></select>
+                        <select id="form-col" class="w-full h-10 px-2.5 rounded-xl bg-cellar-800 border border-stone-700 text-xs text-stone-100"></select>
+                    </div>
+                </div>
+
+                <!-- Boutons validation -->
+                <div class="pt-2 flex gap-2.5">
+                    <button type="button" onclick="closeBottleModal()" class="flex-1 min-h-[48px] rounded-2xl bg-cellar-800 text-sm text-stone-300">Annuler</button>
+                    <button type="submit" class="flex-[2] min-h-[48px] rounded-2xl bg-gradient-to-r from-wine-600 to-wine-700 text-sm font-bold text-white border border-gold-400/40 shadow-lg">
+                        Enregistrer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        /* ==========================================================================
+           1. ÉTAT DE L'APPLICATION & DONNÉES DE DÉMONSTRATION
+           ========================================================================== */
+        const STORAGE_KEY_WINES = 'macave3d_wines_v1';
+        const STORAGE_KEY_CONFIG = 'macave3d_config_v1';
+        const STORAGE_KEY_CLOUD = 'macave3d_cloud_v1';
+        const CURRENT_YEAR = new Date().getFullYear();
+
+        let fridgeConfig = {
+            shelves: 6,
+            cols: 6,
+            ledColor: '#ffaa44',
+            tempZone: 'mono'
+        };
+
+        let cloudConfig = {
+            provider: 'none',
+            cellarId: 'ma-cave-principale',
+            supabaseUrl: '',
+            supabaseKey: '',
+            firebaseConfigJson: ''
+        };
+
+        let supabaseClient = null;
+        let firestoreDb = null;
+        let isSyncingCloud = false;
+
+        let wines = [];
+        let activeCategory = 'ALL';
+        let highlightedWineId = null;
+        let currentMobileTab = 'cave';
+
+        const DEFAULT_WINES = [
+            {
+                id: 'w-1',
+                name: 'Château Lynch-Bages',
+                appellation: 'Pauillac, 5e Grand Cru Classé',
+                category: 'Rouge',
+                vintage: 2016,
+                grape: 'Cabernet Sauvignon, Merlot',
+                price: 145,
+                qty: 3,
+                shelf: 1,
+                col: 1,
+                photo: ''
+            },
+            {
+                id: 'w-2',
+                name: 'Domaine Leflaive Puligny-Montrachet',
+                appellation: 'Bourgogne',
+                category: 'Blanc',
+                vintage: 2020,
+                grape: 'Chardonnay',
+                price: 115,
+                qty: 2,
+                shelf: 2,
+                col: 1,
+                photo: ''
+            },
+            {
+                id: 'w-3',
+                name: 'Champagne Ruinart Blanc de Blancs',
+                appellation: 'Champagne AOC',
+                category: 'Bulles',
+                vintage: 2018,
+                grape: 'Chardonnay',
+                price: 89,
+                qty: 3,
+                shelf: 3,
+                col: 1,
+                photo: ''
+            },
+            {
+                id: 'w-4',
+                name: 'Château d\'Esclans Garrus',
+                appellation: 'Côtes de Provence',
+                category: 'Rosé',
+                vintage: 2023,
+                grape: 'Grenache, Rolle',
+                price: 95,
+                qty: 2,
+                shelf: 4,
+                col: 1,
+                photo: ''
+            },
+            {
+                id: 'w-5',
+                name: 'E. Guigal Côte-Rôtie Brune et Blonde',
+                appellation: 'Vallée du Rhône',
+                category: 'Rouge',
+                vintage: 2018,
+                grape: 'Syrah, Viognier',
+                price: 64,
+                qty: 2,
+                shelf: 1,
+                col: 4,
+                photo: ''
+            },
+            {
+                id: 'w-6',
+                name: 'Domaine Vacheron Sancerre',
+                appellation: 'Vallée de la Loire',
+                category: 'Blanc',
+                vintage: 2022,
+                grape: 'Sauvignon Blanc',
+                price: 42,
+                qty: 2,
+                shelf: 5,
+                col: 2,
+                photo: ''
+            }
+        ];
+
+        /* ==========================================================================
+           2. NAVIGATION MOBILE-FIRST (BOTTOM TAB BAR)
+           ========================================================================== */
+        function switchMobileTab(tabName) {
+            currentMobileTab = tabName;
+            const views = ['cave', 'fridge', 'settings'];
+
+            views.forEach(v => {
+                const section = document.getElementById(`tab-view-${v}`);
+                const navBtn = document.getElementById(`nav-tab-${v}`);
+
+                if (v === tabName) {
+                    section.classList.remove('hidden');
+                    if (v === 'fridge') section.classList.add('flex');
+                    navBtn.classList.remove('text-stone-400');
+                    navBtn.classList.add('text-gold-400');
+                } else {
+                    section.classList.add('hidden');
+                    section.classList.remove('flex');
+                    navBtn.classList.remove('text-gold-400');
+                    navBtn.classList.add('text-stone-400');
+                }
+            });
+
+            // Redimensionner le canvas Three.js quand l'onglet Frigo 3D devient visible
+            if (tabName === 'fridge') {
+                setTimeout(() => {
+                    onWindowResize();
+                }, 30);
+            }
+        }
+
+        /* ==========================================================================
+           3. MOTEUR DE CONSEILS SOMMELIER (GARDE & DÉGUSTATION)
+           ========================================================================== */
+        function getSommelierAdvice(wine) {
+            const age = CURRENT_YEAR - parseInt(wine.vintage, 10);
+            const grapeLower = (wine.grape || '').toLowerCase();
+            const appLower = (wine.appellation || '').toLowerCase();
+            const cat = wine.category;
+
+            let minPeak = 2;
+            let maxPeak = 6;
+            let temp = '16 - 18 °C';
+            let decanting = 'Pas de carafage nécessaire';
+            let pairings = [];
+
+            if (cat === 'Rouge') {
+                if (grapeLower.includes('cabernet') || appLower.includes('pauillac') || appLower.includes('margaux') || appLower.includes('bordeaux')) {
+                    minPeak = 6;
+                    maxPeak = wine.price > 80 ? 22 : 14;
+                    temp = '17 - 18 °C';
+                    decanting = age < 8 ? 'Carafage recommandé 2h avant service' : 'Ouvrir 1h avant, décanter délicatement';
+                    pairings = ['Côte de bœuf grillée', 'Carré d\'agneau', 'Magret de canard', 'Comté affiné'];
+                } else if (grapeLower.includes('syrah') || appLower.includes('rhône') || appLower.includes('côte-rôtie')) {
+                    minPeak = 4;
+                    maxPeak = wine.price > 60 ? 16 : 10;
+                    temp = '16 - 17 °C';
+                    decanting = 'Carafage 1h30 recommandé';
+                    pairings = ['Gibier à plumes', 'Daube provençale', 'Filet mignon', 'Saint-Nectaire'];
+                } else if (grapeLower.includes('pinot noir') || appLower.includes('bourgogne')) {
+                    minPeak = 3;
+                    maxPeak = wine.price > 70 ? 15 : 9;
+                    temp = '15 - 16 °C';
+                    decanting = 'Aération en grand verre';
+                    pairings = ['Bœuf bourguignon', 'Volaille rôtie', 'Risotto aux cèpes', 'Époisses'];
+                } else {
+                    minPeak = 3;
+                    maxPeak = 10;
+                    temp = '16 - 17 °C';
+                    decanting = 'Ouvrir 45 min avant service';
+                    pairings = ['Viandes grillées', 'Plats mijotés', 'Fromages affinés'];
+                }
+            } else if (cat === 'Blanc') {
+                if (grapeLower.includes('chardonnay') || appLower.includes('bourgogne') || appLower.includes('montrachet')) {
+                    minPeak = 2;
+                    maxPeak = wine.price > 60 ? 12 : 7;
+                    temp = '11 - 13 °C';
+                    decanting = wine.price > 60 ? 'Carafage léger 30 min' : 'Servir directement';
+                    pairings = ['Saint-Jacques poêlées', 'Turbot beurre blanc', 'Volaille à la crème', 'Comté'];
+                } else if (grapeLower.includes('sauvignon') || appLower.includes('sancerre') || appLower.includes('loire')) {
+                    minPeak = 1;
+                    maxPeak = 5;
+                    temp = '9 - 11 °C';
+                    decanting = 'Servir bien frais';
+                    pairings = ['Crottin de Chavignol', 'Fruits de mer', 'Asperges', 'Ceviche'];
+                } else {
+                    minPeak = 1;
+                    maxPeak = 6;
+                    temp = '10 - 12 °C';
+                    decanting = 'Servir frais';
+                    pairings = ['Poissons grillés', 'Crustacés', 'Fromage de chèvre'];
+                }
+            } else if (cat === 'Rosé') {
+                minPeak = 0;
+                maxPeak = wine.price > 40 ? 4 : 2;
+                temp = '8 - 10 °C';
+                decanting = 'Servir très frais';
+                pairings = ['Bouillabaisse', 'Salade niçoise', 'Rouget grillé', 'Cuisine du Sud'];
+            } else if (cat === 'Bulles') {
+                minPeak = 1;
+                maxPeak = wine.price > 70 ? 12 : 5;
+                temp = '7 - 9 °C';
+                decanting = 'Servir en verre tulipe';
+                pairings = ['Apéritif raffiné', 'Sushis & sashimis', 'Carpaccio Saint-Jacques', 'Parmesan'];
+            }
+
+            const peakStart = parseInt(wine.vintage, 10) + minPeak;
+            const peakEnd = parseInt(wine.vintage, 10) + maxPeak;
+
+            let status = 'apogee';
+            let statusLabel = 'Apogée';
+            let statusFullLabel = 'À son apogée';
+            let statusBadgeClass = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+            let statusIcon = 'fa-circle-check';
+
+            if (CURRENT_YEAR < peakStart) {
+                status = 'garder';
+                statusLabel = `Garde (${peakStart})`;
+                statusFullLabel = `À garder (Apogée dès ${peakStart})`;
+                statusBadgeClass = 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+                statusIcon = 'fa-hourglass-half';
+            } else if (CURRENT_YEAR > peakEnd) {
+                status = 'rapide';
+                statusLabel = 'À boire';
+                statusFullLabel = 'À boire rapidement';
+                statusBadgeClass = 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+                statusIcon = 'fa-fire-flame-curved';
+            }
+
+            return {
+                peakWindow: `${peakStart} – ${peakEnd}`,
+                status,
+                statusLabel,
+                statusFullLabel,
+                statusBadgeClass,
+                statusIcon,
+                temp,
+                decanting,
+                pairings
+            };
+        }
+
+        function getBottleVisualHTML(wine, sizeClass = "w-14 h-20") {
+            if (wine.photo && wine.photo.startsWith('data:image')) {
+                return `<img src="${wine.photo}" alt="${wine.name}" class="${sizeClass} object-cover rounded-xl border border-gold-400/30 shadow-md shrink-0">`;
+            }
+
+            const gradients = {
+                'Rouge': 'from-wine-800 via-wine-950 to-black border-wine-500/40',
+                'Blanc': 'from-amber-200/30 via-stone-800 to-stone-950 border-amber-300/40',
+                'Rosé': 'from-rose-400/30 via-stone-800 to-stone-950 border-rose-400/40',
+                'Bulles': 'from-gold-400/30 via-stone-800 to-black border-gold-400/50'
+            };
+            const icons = {
+                'Rouge': 'fa-wine-glass text-wine-400',
+                'Blanc': 'fa-wine-glass text-amber-200',
+                'Rosé': 'fa-wine-glass text-rose-300',
+                'Bulles': 'fa-champagne-glasses text-gold-400'
+            };
+
+            return `
+                <div class="${sizeClass} rounded-xl bg-gradient-to-b ${gradients[wine.category] || gradients['Rouge']} border flex flex-col items-center justify-between p-1.5 text-center shadow-inner shrink-0">
+                    <span class="text-[8px] uppercase tracking-wider text-gold-300 font-bold">${wine.vintage}</span>
+                    <i class="fa-solid ${icons[wine.category] || 'fa-wine-bottle'} text-base"></i>
+                    <span class="text-[7px] font-serif text-stone-300 line-clamp-1">${wine.category}</span>
+                </div>
+            `;
+        }
+
+        /* ==========================================================================
+           4. GESTION DES EMPLACEMENTS & PERSISTANCE
+           ========================================================================== */
+        function loadState() {
+            try {
+                const savedCloud = localStorage.getItem(STORAGE_KEY_CLOUD);
+                if (savedCloud) cloudConfig = { ...cloudConfig, ...JSON.parse(savedCloud) };
+
+                const savedConfig = localStorage.getItem(STORAGE_KEY_CONFIG);
+                if (savedConfig) fridgeConfig = { ...fridgeConfig, ...JSON.parse(savedConfig) };
+
+                const savedWines = localStorage.getItem(STORAGE_KEY_WINES);
+                if (savedWines) {
+                    wines = JSON.parse(savedWines);
+                } else {
+                    wines = JSON.parse(JSON.stringify(DEFAULT_WINES));
+                    saveLocalState();
+                }
+            } catch (e) {
+                wines = JSON.parse(JSON.stringify(DEFAULT_WINES));
+            }
+        }
+
+        function saveLocalState() {
+            try {
+                localStorage.setItem(STORAGE_KEY_WINES, JSON.stringify(wines));
+                localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(fridgeConfig));
+                localStorage.setItem(STORAGE_KEY_CLOUD, JSON.stringify(cloudConfig));
+            } catch (e) {
+                showToast("Espace local saturé (image trop volumineuse).", "error");
+            }
+        }
+
+        function saveState() {
+            saveLocalState();
+            pushStateToCloud();
+        }
+
+        /* ==========================================================================
+           4B. COUCHE BASE DE DONNÉES CLOUD (SUPABASE / FIRESTORE + REPLI LOCAL)
+           ========================================================================== */
+        function updateCloudBadge(statusText, mode = 'local') {
+            const badge = document.getElementById('cloud-status-badge');
+            if (!badge) return;
+            badge.textContent = statusText;
+            badge.className = 'cursor-pointer px-2 py-0.5 rounded-full text-[9px] font-semibold border shrink-0 ';
+            if (mode === 'synced') {
+                badge.className += 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+            } else if (mode === 'syncing') {
+                badge.className += 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+            } else if (mode === 'error') {
+                badge.className += 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+            } else {
+                badge.className += 'bg-cellar-800 text-stone-400 border-stone-700';
+            }
+        }
+
+        function populateCloudSettingsUI() {
+            const providerEl = document.getElementById('cloud-provider');
+            if (!providerEl) return;
+            providerEl.value = cloudConfig.provider || 'none';
+            document.getElementById('cloud-cellar-id').value = cloudConfig.cellarId || 'ma-cave-principale';
+            document.getElementById('sb-url').value = cloudConfig.supabaseUrl || '';
+            document.getElementById('sb-key').value = cloudConfig.supabaseKey || '';
+            document.getElementById('fb-config-json').value = cloudConfig.firebaseConfigJson || '';
+            toggleCloudProviderFields();
+        }
+
+        function toggleCloudProviderFields() {
+            const provider = document.getElementById('cloud-provider').value;
+            document.getElementById('cloud-fields-supabase').classList.toggle('hidden', provider !== 'supabase');
+            document.getElementById('cloud-fields-firebase').classList.toggle('hidden', provider !== 'firebase');
+        }
+
+        function initCloudClient() {
+            supabaseClient = null;
+            firestoreDb = null;
+
+            if (cloudConfig.provider === 'supabase') {
+                if (!cloudConfig.supabaseUrl || !cloudConfig.supabaseKey || !window.supabase) {
+                    updateCloudBadge('Config manquante', 'error');
+                    return false;
+                }
+                supabaseClient = window.supabase.createClient(cloudConfig.supabaseUrl.trim(), cloudConfig.supabaseKey.trim());
+                return true;
+            }
+
+            if (cloudConfig.provider === 'firebase') {
+                if (!cloudConfig.firebaseConfigJson || !window.firebase) {
+                    updateCloudBadge('Config manquante', 'error');
+                    return false;
+                }
+                try {
+                    const parsed = JSON.parse(cloudConfig.firebaseConfigJson);
+                    const appName = 'macave3d-' + (cloudConfig.cellarId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+                    const existingApp = window.firebase.apps.find(a => a.name === appName);
+                    const app = existingApp || window.firebase.initializeApp(parsed, appName);
+                    firestoreDb = app.firestore();
+                    return true;
+                } catch (e) {
+                    updateCloudBadge('JSON invalide', 'error');
+                    return false;
+                }
+            }
+
+            updateCloudBadge('Local', 'local');
+            return false;
+        }
+
+        async function saveCloudConfigAndSync() {
+            cloudConfig = {
+                provider: document.getElementById('cloud-provider').value,
+                cellarId: (document.getElementById('cloud-cellar-id').value || 'ma-cave-principale').trim(),
+                supabaseUrl: (document.getElementById('sb-url').value || '').trim(),
+                supabaseKey: (document.getElementById('sb-key').value || '').trim(),
+                firebaseConfigJson: (document.getElementById('fb-config-json').value || '').trim()
+            };
+            saveLocalState();
+
+            if (cloudConfig.provider === 'none') {
+                initCloudClient();
+                showToast("Mode local activé.", "info");
+                return;
+            }
+
+            if (!initCloudClient()) {
+                showToast("Vérifiez les paramètres de connexion cloud.", "error");
+                return;
+            }
+
+            await syncNowFromCloud();
+        }
+
+        async function pullStateFromCloud() {
+            if (cloudConfig.provider === 'none') return false;
+            if (!supabaseClient && !firestoreDb && !initCloudClient()) return false;
+
+            const cellarId = cloudConfig.cellarId || 'ma-cave-principale';
+            isSyncingCloud = true;
+            updateCloudBadge('Sync...', 'syncing');
+
+            try {
+                if (cloudConfig.provider === 'supabase' && supabaseClient) {
+                    const { data, error } = await supabaseClient
+                        .from('cellars')
+                        .select('wines, fridge_config')
+                        .eq('cellar_id', cellarId)
+                        .maybeSingle();
+                    if (error) throw error;
+
+                    if (data && Array.isArray(data.wines)) {
+                        wines = data.wines;
+                        if (data.fridge_config) fridgeConfig = { ...fridgeConfig, ...data.fridge_config };
+                        saveLocalState();
+                        refreshAllViews();
+                    } else {
+                        await pushStateToCloud();
+                    }
+                    updateCloudBadge('Supabase OK', 'synced');
+                    return true;
+                }
+
+                if (cloudConfig.provider === 'firebase' && firestoreDb) {
+                    const docSnap = await firestoreDb.collection('wine_cellars').doc(cellarId).get();
+                    if (docSnap.exists) {
+                        const data = docSnap.data() || {};
+                        if (Array.isArray(data.wines)) {
+                            wines = data.wines;
+                            if (data.fridgeConfig) fridgeConfig = { ...fridgeConfig, ...data.fridgeConfig };
+                            saveLocalState();
+                            refreshAllViews();
+                        }
+                    } else {
+                        await pushStateToCloud();
+                    }
+                    updateCloudBadge('Firestore OK', 'synced');
+                    return true;
+                }
+            } catch (err) {
+                updateCloudBadge('Hors ligne', 'error');
+                return false;
+            } finally {
+                isSyncingCloud = false;
+            }
+            return false;
+        }
+
+        async function pushStateToCloud() {
+            if (cloudConfig.provider === 'none' || isSyncingCloud) return;
+            if (!supabaseClient && !firestoreDb && !initCloudClient()) return;
+
+            const cellarId = cloudConfig.cellarId || 'ma-cave-principale';
+            isSyncingCloud = true;
+            updateCloudBadge('Sauvegarde...', 'syncing');
+
+            try {
+                if (cloudConfig.provider === 'supabase' && supabaseClient) {
+                    const { error } = await supabaseClient
+                        .from('cellars')
+                        .upsert({
+                            cellar_id: cellarId,
+                            wines,
+                            fridge_config: fridgeConfig,
+                            updated_at: new Date().toISOString()
+                        }, { onConflict: 'cellar_id' });
+                    if (error) throw error;
+                    updateCloudBadge('Supabase OK', 'synced');
+                } else if (cloudConfig.provider === 'firebase' && firestoreDb) {
+                    await firestoreDb.collection('wine_cellars').doc(cellarId).set({
+                        wines,
+                        fridgeConfig,
+                        updatedAt: new Date().toISOString()
+                    }, { merge: true });
+                    updateCloudBadge('Firestore OK', 'synced');
+                }
+            } catch (err) {
+                updateCloudBadge('Repli local', 'error');
+            } finally {
+                isSyncingCloud = false;
+            }
+        }
+
+        async function syncNowFromCloud() {
+            if (cloudConfig.provider === 'none') {
+                showToast("Aucun fournisseur cloud sélectionné.", "info");
+                return;
+            }
+            const ok = await pullStateFromCloud();
+            if (ok) {
+                showToast("Cave synchronisée avec le cloud !", "success");
+            } else {
+                showToast("Synchronisation impossible : données locales conservées.", "error");
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY_WINES, JSON.stringify(wines));
+                localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(fridgeConfig));
+            } catch (e) {
+                showToast("Espace local saturé (image trop volumineuse).", "error");
+            }
+        }
+
+        function computeFridgeSlotMap() {
+            const slotMap = {};
+            const totalShelves = fridgeConfig.shelves;
+            const totalCols = fridgeConfig.cols;
+
+            wines.forEach(wine => {
+                const s = Math.min(Math.max(1, wine.shelf || 1), totalShelves);
+                const c = Math.min(Math.max(1, wine.col || 1), totalCols);
+                const key = `${s}-${c}`;
+                if (!slotMap[key]) slotMap[key] = { wine, copyIndex: 1 };
+            });
+
+            wines.forEach(wine => {
+                let remaining = (wine.qty || 1) - 1;
+                if (remaining <= 0) return;
+
+                const startS = Math.min(Math.max(1, wine.shelf || 1), totalShelves);
+                const startC = Math.min(Math.max(1, wine.col || 1), totalCols);
+
+                const candidateSlots = [];
+                for (let s = 1; s <= totalShelves; s++) {
+                    for (let c = 1; c <= totalCols; c++) {
+                        if (!slotMap[`${s}-${c}`]) {
+                            const dist = Math.abs(s - startS) * 10 + Math.abs(c - startC);
+                            candidateSlots.push({ s, c, dist });
+                        }
+                    }
+                }
+                candidateSlots.sort((a, b) => a.dist - b.dist);
+
+                let copyIdx = 2;
+                for (let slot of candidateSlots) {
+                    if (remaining <= 0) break;
+                    slotMap[`${slot.s}-${slot.c}`] = { wine, copyIndex: copyIdx++ };
+                    remaining--;
+                }
+            });
+
+            return slotMap;
+        }
+
+        /* ==========================================================================
+           5. RENDU DE L'INTERFACE MOBILE-FIRST
+           ========================================================================== */
+        function updateDashboardAndSummary() {
+            let totalBottles = 0;
+            let totalValue = 0;
+            const stats = {
+                Rouge: { count: 0, val: 0 },
+                Blanc: { count: 0, val: 0 },
+                Rosé: { count: 0, val: 0 },
+                Bulles: { count: 0, val: 0 }
+            };
+
+            wines.forEach(w => {
+                const q = parseInt(w.qty, 10) || 0;
+                const p = parseFloat(w.price) || 0;
+                totalBottles += q;
+                totalValue += q * p;
+                if (stats[w.category]) {
+                    stats[w.category].count += q;
+                    stats[w.category].val += q * p;
+                }
+            });
+
+            document.getElementById('stat-total-bottles').textContent = totalBottles;
+            document.getElementById('stat-total-value').textContent = totalValue.toLocaleString('fr-FR') + ' €';
+            document.getElementById('stat-rouge').textContent = stats.Rouge.count;
+            document.getElementById('stat-blanc').textContent = stats.Blanc.count;
+            document.getElementById('stat-rose').textContent = stats.Rosé.count;
+            document.getElementById('stat-bulles').textContent = stats.Bulles.count;
+
+            document.getElementById('sum-count-ALL').textContent = totalBottles;
+            document.getElementById('sum-val-ALL').textContent = totalValue.toLocaleString('fr-FR') + ' €';
+
+            ['Rouge', 'Blanc', 'Rosé', 'Bulles'].forEach(cat => {
+                document.getElementById(`sum-count-${cat}`).textContent = stats[cat].count;
+                document.getElementById(`sum-val-${cat}`).textContent = stats[cat].val.toLocaleString('fr-FR') + ' €';
+            });
+
+            const cap = fridgeConfig.shelves * fridgeConfig.cols;
+            const slotMap = computeFridgeSlotMap();
+            const occupiedCount = Object.keys(slotMap).length;
+            document.getElementById('fridge-dimensions-badge').textContent = `${fridgeConfig.shelves} clayettes × ${fridgeConfig.cols} col.`;
+            document.getElementById('occupancy-pill').textContent = `${occupiedCount} / ${cap} emplacements`;
+
+            // Synchroniser les réglages affichés dans l'onglet Réglages
+            document.getElementById('cfg-shelves').value = fridgeConfig.shelves;
+            document.getElementById('cfg-shelves-val').textContent = fridgeConfig.shelves;
+            document.getElementById('cfg-cols').value = fridgeConfig.cols;
+            document.getElementById('cfg-cols-val').textContent = fridgeConfig.cols;
+            updateConfigCapacity();
+        }
+
+        function setCategoryFilter(cat) {
+            activeCategory = cat;
+            document.querySelectorAll('.cat-card').forEach(btn => {
+                btn.classList.remove('border-gold-400', 'bg-wine-950/50');
+                btn.classList.add('border-stone-800');
+            });
+            const activeBtn = document.getElementById(`cat-btn-${cat}`);
+            if (activeBtn) {
+                activeBtn.classList.remove('border-stone-800');
+                activeBtn.classList.add('border-gold-400', 'bg-wine-950/50');
+            }
+            renderInventory();
+        }
+
+        function renderInventory() {
+            const container = document.getElementById('inventory-list');
+            const query = document.getElementById('search-input').value.toLowerCase().trim();
+            const maturityFilter = document.getElementById('filter-maturity').value;
+            const sortBy = document.getElementById('sort-select').value;
+
+            let filtered = wines.map(w => ({ ...w, advice: getSommelierAdvice(w) })).filter(w => {
+                if (activeCategory !== 'ALL' && w.category !== activeCategory) return false;
+                if (maturityFilter !== 'ALL' && w.advice.status !== maturityFilter) return false;
+                if (query) {
+                    const hay = `${w.name} ${w.appellation} ${w.grape} ${w.vintage} ${w.category}`.toLowerCase();
+                    if (!hay.includes(query)) return false;
+                }
+                return true;
+            });
+
+            filtered.sort((a, b) => {
+                if (sortBy === 'vintage-asc') return a.vintage - b.vintage;
+                if (sortBy === 'vintage-desc') return b.vintage - a.vintage;
+                if (sortBy === 'price-desc') return b.price - a.price;
+                if (sortBy === 'name-asc') return a.name.localeCompare(b.name);
+                return 0;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="col-span-full glass-panel rounded-3xl p-8 text-center">
+                        <i class="fa-solid fa-wine-bottle text-3xl text-stone-600 mb-2"></i>
+                        <p class="font-serif text-base text-stone-300">Aucune bouteille trouvée</p>
+                        <p class="text-xs text-stone-500 mt-1">Appuyez sur le bouton + en bas à droite pour enrichir votre cave.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(wine => {
+                const isHighlighted = highlightedWineId === wine.id;
+                return `
+                    <article id="card-${wine.id}" class="glass-panel rounded-2xl p-3.5 flex flex-col gap-3 transition active:scale-[0.995] ${isHighlighted ? 'ring-2 ring-gold-400 highlight-pulse bg-wine-950/30' : ''}">
+                        <!-- Zone cliquable principale pour ouvrir la fiche Sommelier -->
+                        <div onclick="openDetailModal('${wine.id}')" class="flex gap-3 cursor-pointer">
+                            ${getBottleVisualHTML(wine, "w-14 h-20")}
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between gap-1.5 mb-0.5">
+                                    <span class="text-[10px] font-semibold uppercase tracking-wider text-gold-300">
+                                        ${wine.category} • ${wine.vintage}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] border ${wine.advice.statusBadgeClass} flex items-center gap-1 shrink-0">
+                                        <i class="fa-solid ${wine.advice.statusIcon}"></i>
+                                        ${wine.advice.statusLabel}
+                                    </span>
+                                </div>
+                                <h3 class="font-serif font-bold text-base text-stone-100 truncate">
+                                    ${wine.name}
+                                </h3>
+                                <p class="text-xs text-stone-400 truncate">${wine.grape}</p>
+                                <div class="flex items-center justify-between mt-1.5 text-xs">
+                                    <span class="font-bold text-white">${wine.price} € <span class="text-stone-400 font-normal">× ${wine.qty}</span></span>
+                                    <span class="text-[11px] text-stone-400">
+                                        <i class="fa-solid fa-location-dot text-gold-400"></i> Cl.${wine.shelf}/C.${wine.col}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Barre d'actions tactiles >= 44px -->
+                        <div class="grid grid-cols-4 gap-1.5 pt-2 border-t border-stone-800/80">
+                            <button onclick="locateInFridge('${wine.id}')" class="col-span-2 min-h-[42px] px-2.5 rounded-xl bg-gold-400/15 active:bg-gold-400/30 text-gold-300 border border-gold-400/35 text-xs font-semibold flex items-center justify-center gap-1.5">
+                                <i class="fa-solid fa-cube"></i>
+                                <span>Voir dans le 3D</span>
+                            </button>
+                            <button onclick="openBottleModal('${wine.id}')" class="min-h-[42px] rounded-xl bg-cellar-900 active:bg-cellar-700 text-stone-300 border border-stone-800 text-xs flex items-center justify-center" title="Modifier">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button onclick="consumeOneBottle('${wine.id}')" class="min-h-[42px] rounded-xl bg-wine-900/50 active:bg-wine-700 text-rose-200 border border-wine-700/40 text-xs flex items-center justify-center" title="Déguster 1 bouteille">
+                                <i class="fa-solid fa-wine-glass-empty"></i>
+                            </button>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        /* ==========================================================================
+           6. BOTTOM SHEETS (FICHE SOMMELIER & FORMULAIRE AJOUT/ÉDITION)
+           ========================================================================== */
+        function openDetailModal(wineId) {
+            const wine = wines.find(w => w.id === wineId);
+            if (!wine) return;
+            const advice = getSommelierAdvice(wine);
+
+            const content = `
+                <div class="p-5 sm:p-6">
+                    <div class="flex items-start justify-between gap-3 pb-4 border-b border-stone-800">
+                        <div class="flex gap-3.5 min-w-0">
+                            ${getBottleVisualHTML(wine, "w-16 h-24")}
+                            <div class="min-w-0">
+                                <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-wine-600/40 text-gold-300 border border-gold-400/30 mb-1">
+                                    ${wine.category} • ${wine.vintage} • Stock : ${wine.qty}
+                                </span>
+                                <h2 class="font-serif text-xl font-bold text-white leading-snug">${wine.name}</h2>
+                                <p class="text-xs text-gold-400 truncate">${wine.appellation}</p>
+                                <p class="text-xs text-stone-300 mt-1"><b>Cépage :</b> ${wine.grape}</p>
+                            </div>
+                        </div>
+                        <button onclick="closeDetailModal()" class="w-9 h-9 rounded-full bg-cellar-800 text-stone-400 hover:text-white flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+
+                    <div class="mt-4 space-y-3.5">
+                        <h3 class="font-serif text-base font-semibold text-gold-300 flex items-center gap-2">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Conseils Sommelier Automatique
+                        </h3>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div class="p-3.5 rounded-2xl bg-cellar-900 border border-stone-800">
+                                <span class="text-[10px] uppercase tracking-wider text-stone-400 block mb-0.5">Fenêtre de Garde</span>
+                                <div class="font-serif text-base font-bold text-white mb-1.5">Apogée : ${advice.peakWindow}</div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border ${advice.statusBadgeClass}">
+                                    <i class="fa-solid ${advice.statusIcon}"></i> ${advice.statusFullLabel}
+                                </span>
+                            </div>
+
+                            <div class="p-3.5 rounded-2xl bg-cellar-900 border border-stone-800">
+                                <span class="text-[10px] uppercase tracking-wider text-stone-400 block mb-0.5">Service & Carafage</span>
+                                <div class="text-xs font-semibold text-sky-300 mb-1">
+                                    <i class="fa-solid fa-temperature-half mr-1"></i>Température : ${advice.temp}
+                                </div>
+                                <p class="text-xs text-stone-300">
+                                    <i class="fa-solid fa-jug-detergent text-gold-400 mr-1"></i>${advice.decanting}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-2xl bg-cellar-900 border border-stone-800">
+                            <span class="text-[10px] uppercase tracking-wider text-stone-400 block mb-2">
+                                <i class="fa-solid fa-utensils text-gold-400 mr-1"></i>Accords Mets & Vins
+                            </span>
+                            <div class="flex flex-wrap gap-1.5">
+                                ${advice.pairings.map(p => `
+                                    <span class="px-2.5 py-1 rounded-xl bg-cellar-800 border border-stone-700 text-xs text-stone-200">${p}</span>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-2xl bg-wine-950/30 border border-gold-400/25 flex items-center justify-between gap-2">
+                            <div class="text-xs">
+                                <span class="text-stone-400 block">Position Frigo 3D</span>
+                                <strong class="text-gold-300">Clayette ${wine.shelf} • Col. ${wine.col}</strong>
+                            </div>
+                            <div class="text-xs text-right">
+                                <span class="text-stone-400 block">Valeur lot</span>
+                                <strong class="text-white">${(wine.price * wine.qty).toLocaleString('fr-FR')} €</strong>
+                            </div>
+                        </div>
+
+                        <button onclick="closeDetailModal(); locateInFridge('${wine.id}')" class="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-gold-500 to-gold-400 text-cellar-950 font-bold text-sm shadow-lg flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-cube"></i> Localiser dans le Frigo 3D
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('detail-modal-content').innerHTML = content;
+            const modal = document.getElementById('detail-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeDetailModal() {
+            const modal = document.getElementById('detail-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function populatePositionSelects(selectedShelf = 1, selectedCol = 1) {
+            const shelfSelect = document.getElementById('form-shelf');
+            const colSelect = document.getElementById('form-col');
+            shelfSelect.innerHTML = '';
+            colSelect.innerHTML = '';
+
+            for (let s = 1; s <= fridgeConfig.shelves; s++) {
+                const opt = document.createElement('option');
+                opt.value = s;
+                opt.textContent = `Clayette ${s} ${s === 1 ? '(Haut)' : s === fridgeConfig.shelves ? '(Bas)' : ''}`;
+                if (s === selectedShelf) opt.selected = true;
+                shelfSelect.appendChild(opt);
+            }
+            for (let c = 1; c <= fridgeConfig.cols; c++) {
+                const opt = document.createElement('option');
+                opt.value = c;
+                opt.textContent = `Colonne ${c} ${c === 1 ? '(Gauche)' : c === fridgeConfig.cols ? '(Droite)' : ''}`;
+                if (c === selectedCol) opt.selected = true;
+                colSelect.appendChild(opt);
+            }
+        }
+
+        function openBottleModal(wineId = null, prefillShelf = null, prefillCol = null) {
+            const form = document.getElementById('bottle-form');
+            form.reset();
+            clearFormPhoto();
+
+            if (wineId) {
+                const wine = wines.find(w => w.id === wineId);
+                if (!wine) return;
+                document.getElementById('bottle-modal-title').textContent = "Modifier la bouteille";
+                document.getElementById('form-id').value = wine.id;
+                document.getElementById('form-category').value = wine.category;
+                document.getElementById('form-vintage').value = wine.vintage;
+                document.getElementById('form-name').value = wine.name;
+                document.getElementById('form-appellation').value = wine.appellation;
+                document.getElementById('form-grape').value = wine.grape;
+                document.getElementById('form-price').value = wine.price;
+                document.getElementById('form-qty').value = wine.qty;
+                populatePositionSelects(wine.shelf, wine.col);
+
+                if (wine.photo) {
+                    document.getElementById('form-photo-data').value = wine.photo;
+                    document.getElementById('preview-img').src = wine.photo;
+                    document.getElementById('form-photo-preview').classList.remove('hidden');
+                    document.getElementById('form-photo-preview').classList.add('flex');
+                }
+            } else {
+                document.getElementById('bottle-modal-title').textContent = "Ajouter une bouteille";
+                document.getElementById('form-id').value = '';
+                let defS = prefillShelf || 1;
+                let defC = prefillCol || 1;
+                if (!prefillShelf || !prefillCol) {
+                    const slotMap = computeFridgeSlotMap();
+                    outer: for (let s = 1; s <= fridgeConfig.shelves; s++) {
+                        for (let c = 1; c <= fridgeConfig.cols; c++) {
+                            if (!slotMap[`${s}-${c}`]) {
+                                defS = s; defC = c;
+                                break outer;
+                            }
+                        }
+                    }
+                }
+                populatePositionSelects(defS, defC);
+            }
+
+            const modal = document.getElementById('bottle-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBottleModal() {
+            const modal = document.getElementById('bottle-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const maxDim = 240;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > h) {
+                        if (w > maxDim) { h *= maxDim / w; w = maxDim; }
+                    } else {
+                        if (h > maxDim) { w *= maxDim / h; h = maxDim; }
+                    }
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+
+                    document.getElementById('form-photo-data').value = compressedDataUrl;
+                    document.getElementById('preview-img').src = compressedDataUrl;
+                    document.getElementById('form-photo-preview').classList.remove('hidden');
+                    document.getElementById('form-photo-preview').classList.add('flex');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearFormPhoto() {
+            document.getElementById('form-photo-data').value = '';
+            document.getElementById('form-photo-file').value = '';
+            document.getElementById('form-photo-preview').classList.add('hidden');
+            document.getElementById('form-photo-preview').classList.remove('flex');
+        }
+
+        function saveBottle(event) {
+            event.preventDefault();
+            const id = document.getElementById('form-id').value;
+            const wineObj = {
+                id: id || 'w-' + Date.now(),
+                category: document.getElementById('form-category').value,
+                vintage: parseInt(document.getElementById('form-vintage').value, 10),
+                name: document.getElementById('form-name').value.trim(),
+                appellation: document.getElementById('form-appellation').value.trim(),
+                grape: document.getElementById('form-grape').value.trim(),
+                price: parseFloat(document.getElementById('form-price').value),
+                qty: parseInt(document.getElementById('form-qty').value, 10),
+                shelf: parseInt(document.getElementById('form-shelf').value, 10),
+                col: parseInt(document.getElementById('form-col').value, 10),
+                photo: document.getElementById('form-photo-data').value
+            };
+
+            if (id) {
+                const idx = wines.findIndex(w => w.id === id);
+                if (idx !== -1) wines[idx] = wineObj;
+                showToast(`"${wineObj.name}" mis à jour !`, 'success');
+            } else {
+                wines.unshift(wineObj);
+                showToast(`"${wineObj.name}" ajouté à la cave !`, 'success');
+            }
+
+            saveState();
+            closeBottleModal();
+            refreshAllViews();
+            locateInFridge(wineObj.id);
+        }
+
+        function consumeOneBottle(wineId) {
+            const idx = wines.findIndex(w => w.id === wineId);
+            if (idx === -1) return;
+            const wine = wines[idx];
+
+            if (wine.qty > 1) {
+                wine.qty -= 1;
+                showToast(`1 bouteille dégustée (reste ${wine.qty}).`, 'info');
+            } else {
+                wines.splice(idx, 1);
+                if (highlightedWineId === wineId) {
+                    highlightedWineId = null;
+                    hideFridgeMiniCard();
+                }
+                showToast(`Dernière bouteille retirée du stock.`, 'info');
+            }
+            saveState();
+            refreshAllViews();
+        }
+
+        /* Configuration du Frigo 3D (Onglet Réglages) */
+        let tempLedColor = '#ffaa44';
+
+        function updateConfigCapacity() {
+            const s = parseInt(document.getElementById('cfg-shelves').value, 10);
+            const c = parseInt(document.getElementById('cfg-cols').value, 10);
+            document.getElementById('cfg-total-cap').textContent = `${s * c} bouteilles`;
+        }
+
+        function selectTempZone(mode) {
+            fridgeConfig.tempZone = mode;
+            document.querySelectorAll('.zone-choice').forEach(b => {
+                b.classList.remove('border-gold-400', 'text-gold-300');
+                b.classList.add('border-stone-700', 'text-stone-300');
+            });
+            const active = document.getElementById(`zone-btn-${mode}`);
+            if (active) {
+                active.classList.remove('border-stone-700', 'text-stone-300');
+                active.classList.add('border-gold-400', 'text-gold-300');
+            }
+        }
+
+        function selectLedColor(hex, btnElem) {
+            tempLedColor = hex;
+            document.querySelectorAll('.led-choice').forEach(b => b.classList.replace('border-gold-400', 'border-stone-700'));
+            if (btnElem) btnElem.classList.replace('border-stone-700', 'border-gold-400');
+        }
+
+        function applyFridgeConfig() {
+            fridgeConfig.shelves = parseInt(document.getElementById('cfg-shelves').value, 10);
+            fridgeConfig.cols = parseInt(document.getElementById('cfg-cols').value, 10);
+            fridgeConfig.ledColor = tempLedColor;
+            saveState();
+            refreshAllViews();
+            switchMobileTab('fridge');
+            showToast(`Cave 3D adaptée (${fridgeConfig.shelves} × ${fridgeConfig.cols}).`, 'success');
+        }
+
+        /* Export / Import JSON */
+        function exportData() {
+            const payload = { fridgeConfig, wines, exportedAt: new Date().toISOString() };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ma-cave-3d-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("Sauvegarde exportée.", "success");
+        }
+
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data.wines)) {
+                        wines = data.wines;
+                        if (data.fridgeConfig) fridgeConfig = { ...fridgeConfig, ...data.fridgeConfig };
+                        saveState();
+                        refreshAllViews();
+                        showToast("Cave importée avec succès !", "success");
+                    } else {
+                        showToast("Fichier JSON invalide.", "error");
+                    }
+                } catch (err) {
+                    showToast("Erreur de lecture du fichier.", "error");
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'border-emerald-500/60 bg-cellar-900 text-emerald-200',
+                error: 'border-rose-500/60 bg-cellar-900 text-rose-200',
+                info: 'border-gold-400/60 bg-cellar-900 text-gold-200'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-2xl text-xs font-medium flex items-center gap-2.5 transition-all duration-300 ${colors[type]}`;
+            toast.innerHTML = `<i class="fa-solid fa-wine-glass text-gold-400"></i><span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        /* ==========================================================================
+           7. MOTEUR 3D THREE.JS — FRIGO À VIN TACTILE & ADAPTABLE
+           ========================================================================== */
+        let scene, camera, renderer, controls;
+        let fridgeGroup, doorPivot, interiorLight;
+        let interactiveMeshes = [];
+        let bottleMeshGroups = [];
+        let isDoorOpen = false;
+        let targetDoorAngle = 0;
+        let cameraGoalPos = null;
+        let cameraGoalTarget = null;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+
+            const width = container.clientWidth || window.innerWidth;
+            const height = container.clientHeight || 480;
+
+            camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+            camera.position.set(0, 0.15, 4.4);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // Contrôles tactiles fluides (1 doigt = rotation, 2 doigts = pinch-to-zoom)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.enablePan = false;
+            controls.minDistance = 1.6;
+            controls.maxDistance = 8.5;
+            controls.maxPolarAngle = Math.PI / 1.75;
+            controls.minPolarAngle = Math.PI / 4;
+            controls.touches = {
+                ONE: THREE.TOUCH.ROTATE,
+                TWO: THREE.TOUCH.DOLLY_ROTATE
+            };
+
+            const ambientLight = new THREE.AmbientLight(0xfff5e8, 0.6);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffeedd, 0.95);
+            keyLight.position.set(3, 5, 4);
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0xd4af37, 0.45);
+            rimLight.position.set(-4, 2, -3);
+            scene.add(rimLight);
+
+            fridgeGroup = new THREE.Group();
+            scene.add(fridgeGroup);
+
+            buildFridge3D();
+
+            const domElem = renderer.domElement;
+            domElem.addEventListener('pointermove', onPointerMove);
+            domElem.addEventListener('pointerdown', onPointerDown);
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function buildFridge3D() {
+            while (fridgeGroup.children.length > 0) {
+                fridgeGroup.remove(fridgeGroup.children[0]);
+            }
+            interactiveMeshes = [];
+            bottleMeshGroups = [];
+
+            const numShelves = fridgeConfig.shelves;
+            const numCols = fridgeConfig.cols;
+
+            const colSpacing = 0.21;
+            const shelfSpacing = 0.25;
+            const innerWidth = Math.max(0.85, numCols * colSpacing + 0.16);
+            const innerHeight = Math.max(1.1, numShelves * shelfSpacing + 0.24);
+            const depth = 0.95;
+            const wallThick = 0.07;
+
+            const outerWidth = innerWidth + wallThick * 2;
+            const outerHeight = innerHeight + wallThick * 2;
+
+            const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x151418, roughness: 0.35, metalness: 0.65 });
+            const innerBackMat = new THREE.MeshStandardMaterial({ color: 0x0f0e11, roughness: 0.7, metalness: 0.2 });
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.55, metalness: 0.05 });
+            const steelTrimMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.25, metalness: 0.85 });
+
+            // Caisson
+            const topPanel = new THREE.Mesh(new THREE.BoxGeometry(outerWidth, wallThick, depth), cabinetMat);
+            topPanel.position.set(0, outerHeight / 2 - wallThick / 2, 0);
+            fridgeGroup.add(topPanel);
+
+            const bottomPanel = new THREE.Mesh(new THREE.BoxGeometry(outerWidth, wallThick, depth), cabinetMat);
+            bottomPanel.position.set(0, -outerHeight / 2 + wallThick / 2, 0);
+            fridgeGroup.add(bottomPanel);
+
+            const leftPanel = new THREE.Mesh(new THREE.BoxGeometry(wallThick, innerHeight, depth), cabinetMat);
+            leftPanel.position.set(-outerWidth / 2 + wallThick / 2, 0, 0);
+            fridgeGroup.add(leftPanel);
+
+            const rightPanel = new THREE.Mesh(new THREE.BoxGeometry(wallThick, innerHeight, depth), cabinetMat);
+            rightPanel.position.set(outerWidth / 2 - wallThick / 2, 0, 0);
+            fridgeGroup.add(rightPanel);
+
+            const backPanel = new THREE.Mesh(new THREE.BoxGeometry(innerWidth, innerHeight, 0.04), innerBackMat);
+            backPanel.position.set(0, 0, -depth / 2 + 0.02);
+            fridgeGroup.add(backPanel);
+
+            // LED supérieure
+            const ledColorObj = new THREE.Color(fridgeConfig.ledColor);
+            interiorLight = new THREE.PointLight(ledColorObj, 1.65, 4.5);
+            interiorLight.position.set(0, innerHeight / 2 - 0.08, 0.15);
+            fridgeGroup.add(interiorLight);
+
+            const ledStrip = new THREE.Mesh(
+                new THREE.BoxGeometry(innerWidth - 0.06, 0.015, 0.03),
+                new THREE.MeshBasicMaterial({ color: ledColorObj })
+            );
+            ledStrip.position.set(0, innerHeight / 2 - 0.01, depth / 2 - 0.12);
+            fridgeGroup.add(ledStrip);
+
+            // Séparateur thermique si mode multi-zone sélectionné
+            if (fridgeConfig.tempZone === 'multi') {
+                const divider = new THREE.Mesh(
+                    new THREE.BoxGeometry(innerWidth, 0.035, depth - 0.08),
+                    cabinetMat
+                );
+                divider.position.set(0, 0, 0);
+                fridgeGroup.add(divider);
+            }
+
+            const slotMap = computeFridgeSlotMap();
+            const topY = innerHeight / 2 - 0.22;
+
+            for (let s = 1; s <= numShelves; s++) {
+                const shelfY = topY - (s - 1) * shelfSpacing;
+
+                const shelfMesh = new THREE.Mesh(new THREE.BoxGeometry(innerWidth - 0.02, 0.022, depth - 0.14), woodMat);
+                shelfMesh.position.set(0, shelfY, -0.02);
+                fridgeGroup.add(shelfMesh);
+
+                const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(innerWidth - 0.02, 0.024, 0.015), steelTrimMat);
+                frontTrim.position.set(0, shelfY, (depth - 0.14) / 2 - 0.015);
+                fridgeGroup.add(frontTrim);
+
+                const startX = -((numCols - 1) * colSpacing) / 2;
+                for (let c = 1; c <= numCols; c++) {
+                    const posX = startX + (c - 1) * colSpacing;
+                    const slotKey = `${s}-${c}`;
+                    const occupied = slotMap[slotKey];
+
+                    if (occupied) {
+                        const bottleObj = create3DBottleMesh(occupied.wine, s, c);
+                        bottleObj.position.set(posX, shelfY + 0.068, 0.02);
+                        fridgeGroup.add(bottleObj);
+                    } else {
+                        const emptySlotGeo = new THREE.RingGeometry(0.034, 0.048, 24);
+                        const emptySlotMat = new THREE.MeshBasicMaterial({
+                            color: 0xd4af37,
+                            transparent: true,
+                            opacity: 0.28,
+                            side: THREE.DoubleSide
+                        });
+                        const emptySlot = new THREE.Mesh(emptySlotGeo, emptySlotMat);
+                        emptySlot.position.set(posX, shelfY + 0.065, depth / 2 - 0.14);
+                        emptySlot.userData = { type: 'empty', shelf: s, col: c };
+                        fridgeGroup.add(emptySlot);
+                        interactiveMeshes.push(emptySlot);
+                    }
+                }
+            }
+
+            // Porte vitrée
+            doorPivot = new THREE.Group();
+            doorPivot.position.set(-outerWidth / 2, 0, depth / 2);
+
+            const doorFrameGroup = new THREE.Group();
+            doorFrameGroup.position.set(outerWidth / 2, 0, 0.02);
+
+            const glassMat = new THREE.MeshPhysicalMaterial({
+                color: 0x1a181d,
+                transparent: true,
+                opacity: 0.24,
+                roughness: 0.1,
+                metalness: 0.1
+            });
+            const glassPane = new THREE.Mesh(new THREE.BoxGeometry(innerWidth, innerHeight, 0.015), glassMat);
+            doorFrameGroup.add(glassPane);
+
+            const frameT = new THREE.Mesh(new THREE.BoxGeometry(outerWidth, wallThick, 0.04), cabinetMat);
+            frameT.position.y = outerHeight / 2 - wallThick / 2;
+            const frameB = new THREE.Mesh(new THREE.BoxGeometry(outerWidth, wallThick, 0.04), cabinetMat);
+            frameB.position.y = -outerHeight / 2 + wallThick / 2;
+            const frameL = new THREE.Mesh(new THREE.BoxGeometry(wallThick, innerHeight, 0.04), cabinetMat);
+            frameL.position.x = -outerWidth / 2 + wallThick / 2;
+            const frameR = new THREE.Mesh(new THREE.BoxGeometry(wallThick, innerHeight, 0.04), cabinetMat);
+            frameR.position.x = outerWidth / 2 - wallThick / 2;
+
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, innerHeight * 0.55, 16), steelTrimMat);
+            handle.position.set(outerWidth / 2 - wallThick / 2, 0, 0.045);
+
+            doorFrameGroup.add(frameT, frameB, frameL, frameR, handle);
+            doorPivot.add(doorFrameGroup);
+            doorPivot.rotation.y = isDoorOpen ? -Math.PI * 0.58 : 0;
+            fridgeGroup.add(doorPivot);
+
+            const maxDim = Math.max(outerWidth, outerHeight);
+            camera.position.z = Math.max(3.6, maxDim * 2.15);
+        }
+
+        function create3DBottleMesh(wine, shelf, col) {
+            const group = new THREE.Group();
+
+            const styles = {
+                'Rouge': { glass: 0x1d3b24, cap: 0x8B1E3F },
+                'Blanc': { glass: 0x5c7a38, cap: 0xe6c875 },
+                'Rosé':  { glass: 0xf4a4b4, cap: 0xfce7eb },
+                'Bulles':{ glass: 0x16301c, cap: 0xd4af37 }
+            };
+            const st = styles[wine.category] || styles['Rouge'];
+
+            const glassMat = new THREE.MeshStandardMaterial({
+                color: st.glass,
+                roughness: 0.18,
+                metalness: 0.15,
+                transparent: wine.category === 'Rosé',
+                opacity: wine.category === 'Rosé' ? 0.85 : 1.0
+            });
+            const capMat = new THREE.MeshStandardMaterial({ color: st.cap, roughness: 0.3, metalness: 0.6 });
+            const labelMat = new THREE.MeshStandardMaterial({ color: 0xf5efe6, roughness: 0.7 });
+
+            const bodyGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.44, 18);
+            bodyGeo.rotateX(Math.PI / 2);
+            const bodyMesh = new THREE.Mesh(bodyGeo, glassMat);
+            bodyMesh.position.z = -0.06;
+
+            const shoulderGeo = new THREE.CylinderGeometry(0.022, 0.056, 0.09, 18);
+            shoulderGeo.rotateX(Math.PI / 2);
+            const shoulderMesh = new THREE.Mesh(shoulderGeo, glassMat);
+            shoulderMesh.position.z = 0.205;
+
+            const neckGeo = new THREE.CylinderGeometry(0.021, 0.022, 0.13, 14);
+            neckGeo.rotateX(Math.PI / 2);
+            const neckMesh = new THREE.Mesh(neckGeo, glassMat);
+            neckMesh.position.z = 0.315;
+
+            const capGeo = new THREE.CylinderGeometry(0.023, 0.023, 0.065, 14);
+            capGeo.rotateX(Math.PI / 2);
+            const capMesh = new THREE.Mesh(capGeo, capMat);
+            capMesh.position.z = 0.35;
+
+            const labelGeo = new THREE.CylinderGeometry(0.057, 0.057, 0.18, 18, 1, true, -Math.PI / 4, Math.PI / 2);
+            labelGeo.rotateX(Math.PI / 2);
+            const labelMesh = new THREE.Mesh(labelGeo, labelMat);
+            labelMesh.position.z = -0.04;
+
+            const glowGeo = new THREE.RingGeometry(0.058, 0.082, 28);
+            const glowMat = new THREE.MeshBasicMaterial({
+                color: 0xf3d999,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: highlightedWineId === wine.id ? 0.95 : 0.0
+            });
+            const glowRing = new THREE.Mesh(glowGeo, glowMat);
+            glowRing.position.set(0, 0, 0.388);
+
+            group.add(bodyMesh, shoulderMesh, neckMesh, capMesh, labelMesh, glowRing);
+
+            // Hitbox élargie pour faciliter le tap au doigt sur smartphone
+            const hitBox = new THREE.Mesh(
+                new THREE.BoxGeometry(0.17, 0.17, 0.78),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitBox.position.z = 0.06;
+            hitBox.userData = { type: 'bottle', wine, shelf, col };
+            group.add(hitBox);
+
+            interactiveMeshes.push(hitBox);
+            bottleMeshGroups.push({ wineId: wine.id, group, glowMat });
+
+            return group;
+        }
+
+        /* Mini-fiche contextuelle dans le Frigo 3D lors du tap sur une bouteille */
+        function showFridgeMiniCard(wine, shelf, col) {
+            const advice = getSommelierAdvice(wine);
+            const card = document.getElementById('fridge-mini-card');
+            const hint = document.getElementById('fridge-hint-bar');
+            const content = document.getElementById('fridge-mini-card-content');
+
+            content.innerHTML = `
+                <div class="flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5 min-w-0" onclick="openDetailModal('${wine.id}')">
+                        ${getBottleVisualHTML(wine, "w-11 h-16")}
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-semibold text-gold-300">
+                                Clayette ${shelf} • Col. ${col} • ${wine.vintage}
+                            </div>
+                            <div class="font-serif font-bold text-sm text-white truncate">${wine.name}</div>
+                            <div class="text-[11px] text-stone-300 truncate">${advice.temp} • ${advice.statusLabel}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="openDetailModal('${wine.id}')" class="min-h-[40px] px-3 rounded-xl bg-gold-400 text-cellar-950 font-bold text-xs">
+                            Fiche
+                        </button>
+                        <button onclick="hideFridgeMiniCard()" class="w-9 h-9 rounded-xl bg-cellar-800 text-stone-400 flex items-center justify-center">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            hint.classList.add('hidden');
+            card.classList.remove('hidden');
+        }
+
+        function hideFridgeMiniCard() {
+            document.getElementById('fridge-mini-card').classList.add('hidden');
+            document.getElementById('fridge-hint-bar').classList.remove('hidden');
+        }
+
+        /* Interactions Pointeur / Tactile 3D */
+        let pointerDownPos = { x: 0, y: 0 };
+
+        function updateMouseCoords(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        }
+
+        function onPointerMove(event) {
+            if (event.pointerType === 'touch') return; // Pas de tooltip survol sur écran tactile
+            updateMouseCoords(event);
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(interactiveMeshes, false);
+            const tooltip = document.getElementById('three-tooltip');
+            const tooltipContent = document.getElementById('tooltip-content');
+
+            if (intersects.length > 0) {
+                const hit = intersects[0].object.userData;
+                renderer.domElement.style.cursor = 'pointer';
+                const rect = document.getElementById('canvas-container').getBoundingClientRect();
+                tooltip.style.left = Math.min(event.clientX - rect.left + 12, rect.width - 220) + 'px';
+                tooltip.style.top = Math.max(event.clientY - rect.top - 10, 10) + 'px';
+                tooltip.classList.remove('hidden');
+
+                if (hit.type === 'bottle') {
+                    tooltipContent.innerHTML = `<div class="font-semibold text-gold-300">${hit.wine.name} (${hit.wine.vintage})</div><div class="text-stone-300">Clayette ${hit.shelf}, Col. ${hit.col}</div>`;
+                } else {
+                    tooltipContent.innerHTML = `<div class="font-semibold text-stone-200">Emplacement libre</div><div class="text-gold-400">Clayette ${hit.shelf}, Col. ${hit.col}</div>`;
+                }
+            } else {
+                renderer.domElement.style.cursor = 'grab';
+                tooltip.classList.add('hidden');
+            }
+        }
+
+        function onPointerDown(event) {
+            pointerDownPos = { x: event.clientX, y: event.clientY };
+            cameraGoalPos = null;
+            cameraGoalTarget = null;
+
+            const onPointerUp = (upEvent) => {
+                window.removeEventListener('pointerup', onPointerUp);
+                const dist = Math.hypot(upEvent.clientX - pointerDownPos.x, upEvent.clientY - pointerDownPos.y);
+                if (dist > 8) return; // Tolérance tactile pour le tap
+
+                updateMouseCoords(upEvent);
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(interactiveMeshes, false);
+
+                if (intersects.length > 0) {
+                    const hit = intersects[0].object.userData;
+                    if (hit.type === 'bottle') {
+                        highlightedWineId = hit.wine.id;
+                        renderInventory();
+                        showFridgeMiniCard(hit.wine, hit.shelf, hit.col);
+                    } else if (hit.type === 'empty') {
+                        openBottleModal(null, hit.shelf, hit.col);
+                    }
+                }
+            };
+            window.addEventListener('pointerup', onPointerUp);
+        }
+
+        function locateInFridge(wineId) {
+            highlightedWineId = wineId;
+            renderInventory();
+
+            // Basculer automatiquement vers l'onglet Frigo 3D sur smartphone
+            switchMobileTab('fridge');
+
+            // Ouvrir la porte vitrée
+            isDoorOpen = true;
+            targetDoorAngle = -Math.PI * 0.58;
+
+            const wine = wines.find(w => w.id === wineId);
+            if (wine) {
+                showFridgeMiniCard(wine, wine.shelf, wine.col);
+            }
+
+            setTimeout(() => {
+                const targetEntry = bottleMeshGroups.find(b => b.wineId === wineId);
+                if (targetEntry) {
+                    const worldPos = new THREE.Vector3();
+                    targetEntry.group.getWorldPosition(worldPos);
+                    cameraGoalTarget = worldPos.clone();
+                    cameraGoalPos = new THREE.Vector3(worldPos.x * 0.55, worldPos.y + 0.08, 2.35);
+                }
+            }, 60);
+        }
+
+        function toggleFridgeDoor() {
+            isDoorOpen = !isDoorOpen;
+            targetDoorAngle = isDoorOpen ? -Math.PI * 0.58 : 0;
+        }
+
+        function resetCameraView() {
+            highlightedWineId = null;
+            hideFridgeMiniCard();
+            renderInventory();
+            const maxDim = Math.max(fridgeConfig.cols * 0.21, fridgeConfig.shelves * 0.25);
+            cameraGoalTarget = new THREE.Vector3(0, 0, 0);
+            cameraGoalPos = new THREE.Vector3(0, 0.15, Math.max(3.6, maxDim * 2.15));
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !renderer || !camera) return;
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            if (width === 0 || height === 0) return;
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (doorPivot) {
+                doorPivot.rotation.y += (targetDoorAngle - doorPivot.rotation.y) * 0.09;
+            }
+
+            const time = performance.now() * 0.004;
+            bottleMeshGroups.forEach(item => {
+                if (item.wineId === highlightedWineId) {
+                    item.glowMat.opacity = 0.65 + Math.sin(time * 1.5) * 0.35;
+                    item.group.position.z = 0.09 + Math.sin(time) * 0.025;
+                } else {
+                    item.glowMat.opacity = 0.0;
+                    item.group.position.z += (0.02 - item.group.position.z) * 0.1;
+                }
+            });
+
+            if (cameraGoalPos && cameraGoalTarget) {
+                camera.position.lerp(cameraGoalPos, 0.08);
+                controls.target.lerp(cameraGoalTarget, 0.08);
+                if (camera.position.distanceTo(cameraGoalPos) < 0.03) {
+                    cameraGoalPos = null;
+                    cameraGoalTarget = null;
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        /* ==========================================================================
+           8. INITIALISATION GLOBALE
+           ========================================================================== */
+        function refreshAllViews() {
+            updateDashboardAndSummary();
+            renderInventory();
+            populateCloudSettingsUI();
+            if (fridgeGroup) buildFridge3D();
+        }
+
+        window.onload = async function() {
+            loadState();
+            initThreeJS();
+            refreshAllViews();
+            animate();
+            if (cloudConfig.provider !== 'none') {
+                await pullStateFromCloud();
+            }
+        };
+    </script>
+</body>
+</html>
