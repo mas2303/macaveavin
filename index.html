@@ -628,11 +628,19 @@
         };
 
         let cloudConfig = {
-            provider: 'none',
+            provider: 'firebase',
             cellarId: 'ma-cave-principale',
             supabaseUrl: '',
             supabaseKey: '',
-            firebaseConfigJson: ''
+            firebaseConfigJson: JSON.stringify({
+                apiKey: "AIzaSyClT5BCHH5akX43FYCAzt0TuFIrm0lQ2b4",
+                authDomain: "ma-cave-a-vin-3d.firebaseapp.com",
+                projectId: "ma-cave-a-vin-3d",
+                storageBucket: "ma-cave-a-vin-3d.firebasestorage.app",
+                messagingSenderId: "322879196230",
+                appId: "1:322879196230:web:a0c7375f269b0293fece47",
+                measurementId: "G-721FZW2QXL"
+            }, null, 2)
         };
 
         let supabaseClient = null;
@@ -901,7 +909,15 @@
         function loadState() {
             try {
                 const savedCloud = localStorage.getItem(STORAGE_KEY_CLOUD);
-                if (savedCloud) cloudConfig = { ...cloudConfig, ...JSON.parse(savedCloud) };
+                if (savedCloud) {
+                    const parsedCloud = JSON.parse(savedCloud);
+                    cloudConfig = {
+                        ...cloudConfig,
+                        ...parsedCloud,
+                        provider: parsedCloud.provider || 'firebase',
+                        firebaseConfigJson: parsedCloud.firebaseConfigJson || cloudConfig.firebaseConfigJson
+                    };
+                }
 
                 const savedConfig = localStorage.getItem(STORAGE_KEY_CONFIG);
                 if (savedConfig) fridgeConfig = { ...fridgeConfig, ...JSON.parse(savedConfig) };
@@ -1127,15 +1143,6 @@
                 showToast("Cave synchronisée avec le cloud !", "success");
             } else {
                 showToast("Synchronisation impossible : données locales conservées.", "error");
-            }
-        }
-
-        function saveState() {
-            try {
-                localStorage.setItem(STORAGE_KEY_WINES, JSON.stringify(wines));
-                localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(fridgeConfig));
-            } catch (e) {
-                showToast("Espace local saturé (image trop volumineuse).", "error");
             }
         }
 
